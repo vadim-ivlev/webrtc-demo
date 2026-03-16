@@ -9,13 +9,13 @@
 | Файл | Назначение |
 |------|-----------|
 | `cmd/webrtc-demo/main.go` | HTTP/WebSocket-сервер: Hub, маршруты, точка входа |
-| `gui/index.html` | Весь клиентский JS: WebRTC, WebSocket, UI |
+| `gui/call.html` | Весь клиентский JS: WebRTC, WebSocket, UI |
 | `go.mod` | Модуль `webrtc-demo`, зависимости Gin и gorilla/websocket |
 
 ## Правила для агента
 
 ### Что можно делать
-- Редактировать `main.go` и `public/index.html` для исправления ошибок или добавления функциональности.
+- Редактировать `cmd/webrtc-demo/main.go` и `gui/call.html` для исправления ошибок или добавления функциональности.
 - Запускать `go run ./cmd/webrtc-demo/` и `go build ./...` для проверки компиляции.
 - Запускать `go vet ./...` для статического анализа.
 

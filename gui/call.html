@@ -2,17 +2,19 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Simple WebRTC Call</title>
+  <title>Simple WebRTC Позвонить</title>
   <style>
     video  { width: 48%; background: #000; margin: 0.5rem; }
     button { margin: 0.5rem; }
+    #start { display: none; } /* скрываем кнопку запуска камеры, так как она автоматически запускается при звонке */
+
   </style>
 </head>
 <body>
-  <button id="start">Start camera</button>
-  <button id="call">Call</button>
-  <button id="end">End call</button>
-  <button id="accept" style="display:none">Accept the call</button>
+  <button id="start">Включить камеру</button>
+  <button id="call">Позвонить</button>
+  <button id="end" style="display:none">Завершить звонок</button>
+  <button id="accept" style="display:none">Ответить на звонок</button>
   <div>
     <span id="status" style="display:block;margin:0.5rem 0;color:#444"></span>
     <video id="local" autoplay playsinline muted></video>
@@ -95,8 +97,8 @@
         return; // неподходящее состояние — игнорируем
       }
       pendingOffer = offer;
-      acceptBtn.style.display = "inline-block"; // показываем кнопку «Принять»
       statusSpan.textContent = "Входящий звонок...";
+      updateButtons();
     }
 
     // Обрабатывает answer от удалённого участника и устанавливает remoteDescription.
@@ -190,7 +192,6 @@
       }
 
       remoteVideo.srcObject = null;
-      acceptBtn.style.display = "none";
       pendingOffer = null;
       pendingCandidates = [];
 
@@ -202,6 +203,19 @@
       }
 
       updateStatus();
+      updateButtons();
+    }
+
+    // Управляет видимостью кнопок в зависимости от текущего состояния:
+    // - idle: показан Позвонить, скрыты Завершить звонок и Accept
+    // - звонок идёт: скрыт Позвонить, показан Завершить звонок, скрыт Accept
+    // - входящий вызов: скрыты Позвонить и Завершить звонок, показан Accept
+    function updateButtons() {
+      const inCall = !!pc;
+      const incoming = !!pendingOffer;
+      callBtn.style.display   = inCall              ? "none"         : "inline-block";
+      endBtn.style.display    = inCall && !incoming ? "inline-block" : "none";
+      acceptBtn.style.display = incoming            ? "inline-block" : "none";
     }
 
     // Обновляет текст строки статуса на основе connectionState PeerConnection.
@@ -242,13 +256,13 @@
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       send({ type: "offer", offer });
+      updateButtons();
     };
 
     // «Принять звонок» — устанавливает remoteDescription из pendingOffer,
     // добавляет буферизованные ICE-кандидаты, создаёт и отправляет answer
     acceptBtn.onclick = async () => {
       if (!pendingOffer) return;
-      acceptBtn.style.display = "none";
       statusSpan.textContent = "";
 
       await startCamera();
@@ -262,6 +276,7 @@
       await pc.setLocalDescription(answer);
       send({ type: "answer", answer });
       pendingOffer = null;
+      updateButtons();
     };
 
     // «Завершить звонок» — уведомляет собеседника и закрывает соединение

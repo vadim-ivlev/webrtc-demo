@@ -18,7 +18,7 @@ webrtc-demo/
 │   └── webrtc-demo/
 │       └── main.go      # Сервер: Hub, WebSocket-хендлер, маршруты
 ├── gui/
-│   └── index.html       # Клиент: UI + весь JS-код
+│   └── call.html        # Клиент: UI + весь JS-код
 ├── go.mod               # Go-модуль и зависимости
 ├── README.md            # Документация на русском
 ├── .github/

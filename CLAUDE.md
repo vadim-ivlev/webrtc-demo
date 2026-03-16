@@ -9,7 +9,7 @@
 
 **Стек:**
 - Go 1.21+, Gin, gorilla/websocket (`cmd/webrtc-demo/main.go`)
-- Vanilla JS, WebRTC API, WebSocket API (`gui/index.html`)
+- Vanilla JS, WebRTC API, WebSocket API (`gui/call.html`)
 - STUN: `stun.l.google.com:19302`
 
 **Поток данных:**
@@ -27,7 +27,7 @@
 - `Add(conn)` / `Remove(conn)` — регистрация клиентов, защищены `sync.Mutex`.
 - `Broadcast(sender, msg)` — рассылка всем, кроме отправителя.
 
-### Клиент (index.html)
+### Клиент (call.html)
 - `createPeerConnection()` — инициализация `RTCPeerConnection`, навешивание обработчиков.
 - `addLocalTracks()` — добавление треков без дублирования (проверка по `track.id`).
 - `flushPendingCandidates()` — применение ICE-кандидатов, буферизованных до установки `remoteDescription`.
