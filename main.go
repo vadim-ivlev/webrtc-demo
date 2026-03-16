@@ -9,10 +9,9 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-var upgrader = websocket.Upgrader{
-	// Dev only. In prod, restrict origins.
-	CheckOrigin: func(r *http.Request) bool { return true },
-}
+// ---------------------------------------------------------------------------
+// Hub — tracks connected WebSocket clients and broadcasts signalling messages
+// ---------------------------------------------------------------------------
 
 type Hub struct {
 	mu    sync.Mutex
@@ -23,69 +22,79 @@ func NewHub() *Hub {
 	return &Hub{conns: make(map[*websocket.Conn]bool)}
 }
 
-func (h *Hub) add(c *websocket.Conn) {
+func (h *Hub) Add(c *websocket.Conn) {
 	h.mu.Lock()
 	h.conns[c] = true
 	h.mu.Unlock()
 }
 
-func (h *Hub) remove(c *websocket.Conn) {
+func (h *Hub) Remove(c *websocket.Conn) {
 	h.mu.Lock()
 	delete(h.conns, c)
 	h.mu.Unlock()
-	_ = c.Close()
+	c.Close()
 }
 
-func (h *Hub) broadcast(sender *websocket.Conn, msg []byte) {
+// Broadcast sends a message to every connection except the sender.
+func (h *Hub) Broadcast(sender *websocket.Conn, msg []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	for c := range h.conns {
-		if c == sender {
-			continue
+		if c != sender {
+			_ = c.WriteMessage(websocket.TextMessage, msg)
 		}
-		_ = c.WriteMessage(websocket.TextMessage, msg) // best-effort
 	}
 }
 
-func main() {
-	hub := NewHub()
+// ---------------------------------------------------------------------------
+// WebSocket handler
+// ---------------------------------------------------------------------------
 
-	r := gin.Default()
+var upgrader = websocket.Upgrader{
+	CheckOrigin: func(r *http.Request) bool { return true }, // dev only
+}
 
-	// WebSocket signalling endpoint
-	r.GET("/ws", func(c *gin.Context) {
+func handleWebSocket(hub *Hub) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 		if err != nil {
 			log.Println("upgrade:", err)
 			return
 		}
-		hub.add(ws)
+		hub.Add(ws)
 		log.Println("client connected")
 
-		// Read loop: keeps connection alive + detects disconnect
+		defer func() {
+			hub.Remove(ws)
+			log.Println("client disconnected")
+		}()
+
 		for {
 			_, msg, err := ws.ReadMessage()
 			if err != nil {
 				log.Println("read:", err)
-				break
+				return
 			}
-			hub.broadcast(ws, msg)
+			hub.Broadcast(ws, msg)
 		}
+	}
+}
 
-		hub.remove(ws)
-		log.Println("client disconnected")
-	})
+// ---------------------------------------------------------------------------
+// Routes & startup
+// ---------------------------------------------------------------------------
 
-	// Serve landing page.
-	r.GET("/", func(c *gin.Context) {
-		c.File("./public/index.html")
-	})
+func setupRoutes(r *gin.Engine, hub *Hub) {
+	r.GET("/ws", handleWebSocket(hub))
+	r.StaticFile("/", "./public/index.html")
+	r.GET("/favicon.ico", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+}
 
-	// Browser usually requests this automatically; return empty to avoid 404 noise.
-	r.GET("/favicon.ico", func(c *gin.Context) {
-		c.Status(http.StatusNoContent)
-	})
+func main() {
+	hub := NewHub()
+	r := gin.Default()
+	setupRoutes(r, hub)
 
 	log.Println("Open http://localhost:3000")
 	if err := r.Run(":3000"); err != nil {
