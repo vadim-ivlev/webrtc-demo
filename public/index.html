@@ -21,109 +21,130 @@
 
   <script>
     // -----------------------------------------------------------------------
-    // DOM references
+    // Ссылки на DOM-элементы
     // -----------------------------------------------------------------------
-    const localVideo  = document.getElementById("local");
-    const remoteVideo = document.getElementById("remote");
-    const statusSpan  = document.getElementById("status");
-    const startBtn    = document.getElementById("start");
-    const callBtn     = document.getElementById("call");
-    const endBtn      = document.getElementById("end");
-    const acceptBtn   = document.getElementById("accept");
+    const localVideo  = document.getElementById("local");   // видео локальной камеры
+    const remoteVideo = document.getElementById("remote");  // видео удалённого участника
+    const statusSpan  = document.getElementById("status");  // строка статуса
+    const startBtn    = document.getElementById("start");   // кнопка включения камеры
+    const callBtn     = document.getElementById("call");    // кнопка вызова
+    const endBtn      = document.getElementById("end");     // кнопка завершения звонка
+    const acceptBtn   = document.getElementById("accept");  // кнопка принятия входящего звонка
 
     // -----------------------------------------------------------------------
-    // Application state
+    // Состояние приложения
     // -----------------------------------------------------------------------
-    let pc;
-    let localStream;
-    let pendingOffer;
-    let pendingCandidates = [];
+    let pc;                       // RTCPeerConnection текущей сессии
+    let localStream;              // локальный медиапоток (камера + микрофон)
+    let pendingOffer;             // входящий offer, ожидающий принятия пользователем
+    let pendingCandidates = [];   // ICE-кандидаты, поступившие до установки remoteDescription
 
+    // Конфигурация WebRTC: публичный STUN-сервер Google для обнаружения внешнего IP
     const rtcConfig = {
       iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
     };
 
     // -----------------------------------------------------------------------
-    // Signalling (WebSocket)
+    // Сигнализация через WebSocket
     // -----------------------------------------------------------------------
+    // Открываем WebSocket-соединение с сервером сигнализации
     const ws = new WebSocket(`ws://${location.host}/ws`);
 
+    // Отправляет объект-сообщение в виде JSON через WebSocket.
+    // Возвращает false, если соединение ещё не открыто.
     function send(msg) {
       if (ws.readyState !== WebSocket.OPEN) {
-        console.warn("WebSocket not open, skipping:", msg.type);
+        console.warn("WebSocket не открыт, пропускаем:", msg.type);
         return false;
       }
       ws.send(JSON.stringify(msg));
       return true;
     }
 
+    // Обработчик входящих сигнальных сообщений
     ws.onmessage = async (ev) => {
       try {
         const msg = JSON.parse(ev.data);
 
+        // Создаём PeerConnection, если он ещё не существует
         if (!pc) await createPeerConnection();
 
+        // Маршрутизируем сообщение по типу
         switch (msg.type) {
-          case "offer":  await handleOffer(msg.offer);   break;
-          case "answer": await handleAnswer(msg.answer); break;
-          case "ice":    await handleIceCandidate(msg.candidate); break;
-          case "hangup": await hangup(); break;
+          case "offer":  await handleOffer(msg.offer);              break;
+          case "answer": await handleAnswer(msg.answer);            break;
+          case "ice":    await handleIceCandidate(msg.candidate);   break;
+          case "hangup": await hangup();                            break;
         }
       } catch (err) {
-        console.error("signaling error:", err);
+        console.error("ошибка сигнализации:", err);
       }
     };
 
     // -----------------------------------------------------------------------
-    // Incoming-message handlers
+    // Обработчики входящих сигнальных сообщений
     // -----------------------------------------------------------------------
+
+    // Обрабатывает входящий offer от удалённого участника.
+    // При «glare» (одновременный offer с обеих сторон) выполняет откат.
     async function handleOffer(offer) {
       if (pc.signalingState === "have-local-offer") {
+        // Откатываем свой offer, чтобы принять входящий
         await pc.setLocalDescription({ type: "rollback" });
       } else if (pc.signalingState !== "stable") {
-        return;
+        return; // неподходящее состояние — игнорируем
       }
       pendingOffer = offer;
-      acceptBtn.style.display = "inline-block";
-      statusSpan.textContent = "Incoming call...";
+      acceptBtn.style.display = "inline-block"; // показываем кнопку «Принять»
+      statusSpan.textContent = "Входящий звонок...";
     }
 
+    // Обрабатывает answer от удалённого участника и устанавливает remoteDescription.
     async function handleAnswer(answer) {
       if (pc.signalingState !== "have-local-offer") return;
       await pc.setRemoteDescription(answer);
     }
 
+    // Добавляет ICE-кандидат удалённого участника.
+    // Если remoteDescription ещё не установлен — буферизуем кандидат.
     async function handleIceCandidate(candidate) {
       if (!candidate) return;
       if (!pc.remoteDescription) {
-        pendingCandidates.push(candidate);
+        pendingCandidates.push(candidate); // отложим до установки remoteDescription
       } else {
         try { await pc.addIceCandidate(candidate); }
-        catch (e) { console.warn("ICE error:", e); }
+        catch (e) { console.warn("ICE ошибка:", e); }
       }
     }
 
     // -----------------------------------------------------------------------
-    // WebRTC peer connection
+    // WebRTC: управление PeerConnection
     // -----------------------------------------------------------------------
+
+    // Создаёт RTCPeerConnection, навешивает обработчики событий
+    // и добавляет треки локального потока (если он уже получен).
     async function createPeerConnection() {
       pc = new RTCPeerConnection(rtcConfig);
 
+      // Отправляем собственные ICE-кандидаты удалённому участнику через сигнальный сервер
       pc.onicecandidate = (e) => {
         if (e.candidate) send({ type: "ice", candidate: e.candidate });
       };
 
+      // Получаем медиапоток удалённого участника и показываем его в <video>
       pc.ontrack = (e) => {
         remoteVideo.srcObject = e.streams[0];
         updateStatus();
       };
 
+      // Обновляем строку статуса при изменении состояния соединения
       pc.onconnectionstatechange = updateStatus;
 
       addLocalTracks();
       updateStatus();
     }
 
+    // Добавляет треки localStream в PeerConnection (без дублирования).
     function addLocalTracks() {
       if (!pc || !localStream) return;
       const senders = pc.getSenders();
@@ -134,27 +155,33 @@
       }
     }
 
+    // Применяет все ICE-кандидаты, накопленные до установки remoteDescription.
     async function flushPendingCandidates() {
       for (const c of pendingCandidates) {
         try { await pc.addIceCandidate(c); }
-        catch (e) { console.warn("ICE error:", e); }
+        catch (e) { console.warn("ICE ошибка:", e); }
       }
       pendingCandidates = [];
     }
 
     // -----------------------------------------------------------------------
-    // Media helpers
+    // Работа с медиа
     // -----------------------------------------------------------------------
+
+    // Запрашивает доступ к камере и микрофону, сохраняет поток и показывает локальное видео.
     async function startCamera() {
-      if (localStream) return;
+      if (localStream) return; // камера уже запущена
       localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
       localVideo.srcObject = localStream;
     }
 
+    // Завершает звонок: закрывает PeerConnection, освобождает медиаресурсы.
+    // Если notifyPeer = true — уведомляет удалённого участника сообщением hangup.
     async function hangup(notifyPeer = false) {
       if (notifyPeer) send({ type: "hangup" });
 
       if (pc) {
+        // Снимаем обработчики, чтобы избежать утечек и побочных эффектов
         pc.onicecandidate = null;
         pc.ontrack = null;
         pc.onconnectionstatechange = null;
@@ -167,6 +194,7 @@
       pendingOffer = null;
       pendingCandidates = [];
 
+      // Останавливаем все локальные треки и скрываем превью
       if (localStream) {
         localStream.getTracks().forEach((t) => t.stop());
         localStream = null;
@@ -176,6 +204,7 @@
       updateStatus();
     }
 
+    // Обновляет текст строки статуса на основе connectionState PeerConnection.
     function updateStatus() {
       if (!pc) { statusSpan.textContent = ""; return; }
 
@@ -183,25 +212,28 @@
       const hasRemote = (remoteVideo.srcObject?.getTracks?.().length ?? 0) > 0;
 
       const labels = {
-        connected:    hasRemote ? "Connected" : "Connected (no media)",
-        completed:    hasRemote ? "Connected" : "Connected (no media)",
-        connecting:   "Connecting...",
-        disconnected: "Disconnected",
-        closed:       "Disconnected",
+        connected:    hasRemote ? "Подключено" : "Подключено (нет медиа)",
+        completed:    hasRemote ? "Подключено" : "Подключено (нет медиа)",
+        connecting:   "Подключение...",
+        disconnected: "Отключено",
+        closed:       "Отключено",
       };
 
       statusSpan.textContent = labels[state] ?? state;
     }
 
     // -----------------------------------------------------------------------
-    // UI event handlers
+    // Обработчики кнопок UI
     // -----------------------------------------------------------------------
+
+    // «Включить камеру» — запускает камеру и регистрирует треки в PeerConnection
     startBtn.onclick = async () => {
       await startCamera();
       if (!pc) await createPeerConnection();
       addLocalTracks();
     };
 
+    // «Позвонить» — запускает камеру, создаёт offer и отправляет его через сигнальный сервер
     callBtn.onclick = async () => {
       await startCamera();
       if (!pc) await createPeerConnection();
@@ -212,6 +244,8 @@
       send({ type: "offer", offer });
     };
 
+    // «Принять звонок» — устанавливает remoteDescription из pendingOffer,
+    // добавляет буферизованные ICE-кандидаты, создаёт и отправляет answer
     acceptBtn.onclick = async () => {
       if (!pendingOffer) return;
       acceptBtn.style.display = "none";
@@ -222,7 +256,7 @@
       addLocalTracks();
 
       await pc.setRemoteDescription(pendingOffer);
-      await flushPendingCandidates();
+      await flushPendingCandidates(); // применяем накопленные ICE-кандидаты
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
@@ -230,6 +264,7 @@
       pendingOffer = null;
     };
 
+    // «Завершить звонок» — уведомляет собеседника и закрывает соединение
     endBtn.onclick = () => hangup(true);
   </script>
 </body>
