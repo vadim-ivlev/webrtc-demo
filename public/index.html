@@ -1,0 +1,247 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Simple WebRTC Call</title>
+  <style>
+    video { width: 48%; background: #000; margin: 0.5rem; }
+    button { margin: 0.5rem; }
+  </style>
+</head>
+<body>
+  <button id="start">Start camera</button>
+  <button id="call">Call</button>
+  <button id="end">End call</button>
+  <button id="accept" style="display:none">Accept the call</button>
+  <div>
+    <span id="status" style="display:block;margin:0.5rem 0;color:#444"></span>
+    <video id="local" autoplay playsinline muted></video>
+    <video id="remote" autoplay playsinline></video>
+  </div>
+
+  <script>
+        function updateStatus() {
+          if (!pc) {
+            statusSpan.textContent = "";
+            return;
+          }
+          if (pc.connectionState === "connected" || pc.connectionState === "completed") {
+            // Check if there are any remote tracks
+            const remoteTracks = remoteVideo.srcObject?.getTracks?.() || [];
+            if (remoteTracks.length === 0) {
+              statusSpan.textContent = "Connected (no media)";
+            } else {
+              statusSpan.textContent = "Connected";
+            }
+          } else if (pc.connectionState === "disconnected" || pc.connectionState === "closed") {
+            statusSpan.textContent = "Disconnected";
+          } else if (pc.connectionState === "connecting") {
+            statusSpan.textContent = "Connecting...";
+          } else {
+            statusSpan.textContent = pc.connectionState;
+          }
+        }
+    const ws = new WebSocket(`ws://${location.host}/ws`);    
+    const localVideo = document.getElementById("local");
+    const remoteVideo = document.getElementById("remote");
+    const statusSpan = document.getElementById("status");
+    const startBtn = document.getElementById("start");
+    const callBtn = document.getElementById("call");
+    const endBtn = document.getElementById("end");
+    const acceptBtn = document.getElementById("accept");
+
+    let pc;
+    let localStream;
+    let pendingOffer;
+    let pendingCandidates = [];
+
+    const config = {
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }], // ok for demo
+    };
+
+    function send(msg) {
+      if (ws.readyState !== WebSocket.OPEN) {
+        console.warn("WebSocket not open, skipping message:", msg.type);
+        return false;
+      }
+      ws.send(JSON.stringify(msg));
+      return true;
+    }
+
+    async function startCamera() {
+      if (localStream) return;
+      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      localVideo.srcObject = localStream;
+    }
+
+    function ensureLocalTracksAdded() {
+      if (!pc || !localStream) return;
+
+      const senders = pc.getSenders();
+      for (const track of localStream.getTracks()) {
+        const alreadySending = senders.some((s) => s.track && s.track.id === track.id);
+        if (!alreadySending) {
+          pc.addTrack(track, localStream);
+        }
+      }
+    }
+
+    async function hangup(notifyPeer = false) {
+      if (notifyPeer) {
+        send({ type: "hangup" });
+      }
+
+      if (pc) {
+        pc.onicecandidate = null;
+        pc.ontrack = null;
+        pc.close();
+        pc = undefined;
+      }
+
+      remoteVideo.srcObject = null;
+
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+        localVideo.srcObject = null;
+      }
+    }
+
+    ws.onmessage = async (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        console.log("Signaling message received:", msg);
+
+        // Make sure peer connection exists
+        if (!pc) {
+          console.log("No peer connection, creating one (onmessage)");
+          await createPeerConnection();
+        }
+
+        if (msg.type === "offer") {
+          console.log("Received offer");
+          // Handle offer collision (both peers click Call at the same time).
+          if (pc.signalingState === "have-local-offer") {
+            console.log("In have-local-offer, rolling back");
+            await pc.setLocalDescription({ type: "rollback" });
+          } else if (pc.signalingState !== "stable") {
+            console.log("Not in stable state, ignoring offer");
+            return;
+          }
+          // Store offer and show Accept button
+          pendingOffer = msg.offer;
+          acceptBtn.style.display = "inline-block";
+          statusSpan.textContent = "Incoming call...";
+        }
+
+        if (msg.type === "answer") {
+          console.log("Received answer");
+          // Ignore late/duplicate answers if we are no longer waiting for one.
+          if (pc.signalingState === "have-local-offer") {
+            await pc.setRemoteDescription(msg.answer);
+            console.log("Remote description set (answer)");
+          } else {
+            console.log("Ignoring answer: not in have-local-offer");
+          }
+        }
+
+        if (msg.type === "ice" && msg.candidate) {
+          console.log("Received ICE candidate");
+          if (!pc.remoteDescription) {
+            pendingCandidates.push(msg.candidate);
+          } else {
+            try { await pc.addIceCandidate(msg.candidate); } catch (e) { console.warn("ICE candidate error", e); }
+          }
+        }
+
+        if (msg.type === "hangup") {
+          console.log("Received hangup");
+          await hangup(false);
+        }
+      } catch (err) {
+        console.error("signaling error:", err);
+      }
+    };
+
+    async function createPeerConnection() {
+      pc = new RTCPeerConnection(config);
+
+      pc.onicecandidate = (e) => {
+        if (e.candidate) send({ type: "ice", candidate: e.candidate });
+      };
+
+      pc.ontrack = (e) => {
+        // remote stream
+        remoteVideo.srcObject = e.streams[0];
+        updateStatus();
+      };
+
+      pc.onconnectionstatechange = updateStatus;
+      updateStatus();
+
+      // add local tracks (if already started)
+      ensureLocalTracksAdded();
+    }
+
+    startBtn.onclick = async () => {
+      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      localVideo.srcObject = localStream;
+
+      if (!pc) await createPeerConnection();
+      ensureLocalTracksAdded();
+      updateStatus();
+    };
+
+    callBtn.onclick = async () => {
+      try {
+        console.log("Call button clicked");
+        await startCamera();
+        if (!pc) {
+          console.log("No peer connection, creating one");
+          await createPeerConnection();
+        }
+        ensureLocalTracksAdded();
+        console.log("Creating offer...");
+        const offer = await pc.createOffer();
+        console.log("Offer created", offer);
+        await pc.setLocalDescription(offer);
+        console.log("Local description set");
+        const sent = send({ type: "offer", offer });
+        if (sent) {
+          console.log("Offer sent over WebSocket");
+        } else {
+          console.warn("Offer not sent: WebSocket not open");
+        }
+      } catch (err) {
+        console.error("Error in Call button handler:", err);
+      }
+    };
+
+    acceptBtn.onclick = async () => {
+      if (!pendingOffer) return;
+      acceptBtn.style.display = "none";
+      statusSpan.textContent = "";
+      await startCamera();
+      if (!pc) await createPeerConnection();
+      ensureLocalTracksAdded();
+      await pc.setRemoteDescription(pendingOffer);
+      console.log("Remote description set (offer, accepted)");
+      for (const c of pendingCandidates) {
+        try { await pc.addIceCandidate(c); } catch (e) { console.warn("ICE candidate error", e); }
+      }
+      pendingCandidates = [];
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      console.log("Local description set (answer)");
+      send({ type: "answer", answer });
+      console.log("Answer sent");
+      pendingOffer = null;
+    };
+
+    endBtn.onclick = async () => {
+      await hangup(true);
+    };
+  </script>
+</body>
+</html>
+
