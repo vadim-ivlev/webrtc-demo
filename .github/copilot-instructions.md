@@ -6,8 +6,8 @@
 ## О проекте
 Минималистичное WebRTC-демо для видеозвонков «один на один» в браузере.
 
-- **Сервер**: Go, Gin, gorilla/websocket — точка входа `main.go`.
-- **Клиент**: Vanilla JS (WebRTC API + WebSocket API) — единственная страница `public/index.html`.
+- **Сервер**: Go, Gin, gorilla/websocket — точка входа `cmd/webrtc-demo/main.go`.
+- **Клиент**: Vanilla JS (WebRTC API + WebSocket API) — единственная страница `gui/index.html`.
 - **Сигнализация**: WebSocket (`/ws`), Hub рассылает SDP-offer/answer и ICE-кандидаты между участниками.
 - **STUN**: `stun.l.google.com:19302` (TURN не используется).
 
@@ -28,6 +28,6 @@
 
 ## Запуск
 ```bash
-go run main.go
+go run ./cmd/webrtc-demo/
 # Открыть http://localhost:3000 в двух вкладках
 ```

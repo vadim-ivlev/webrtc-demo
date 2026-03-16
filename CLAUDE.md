@@ -8,8 +8,8 @@
 `webrtc-demo` — P2P видеозвонок в браузере с минимальным сигнальным сервером на Go.
 
 **Стек:**
-- Go 1.21+, Gin, gorilla/websocket (`main.go`)
-- Vanilla JS, WebRTC API, WebSocket API (`public/index.html`)
+- Go 1.21+, Gin, gorilla/websocket (`cmd/webrtc-demo/main.go`)
+- Vanilla JS, WebRTC API, WebSocket API (`gui/index.html`)
 - STUN: `stun.l.google.com:19302`
 
 **Поток данных:**
@@ -50,7 +50,7 @@ go vet ./...
 
 ### Запуск
 ```bash
-go run main.go
+go run ./cmd/webrtc-demo/
 # http://localhost:3000
 ```
 

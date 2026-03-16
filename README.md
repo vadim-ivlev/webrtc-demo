@@ -29,10 +29,12 @@
 
 ```
 .
-├── main.go          # HTTP/WebSocket-сервер (хаб + маршруты)
-├── go.mod           # Go-модуль и зависимости
-└── public/
-    └── index.html   # Единственная HTML-страница клиента
+├── cmd/
+│   └── webrtc-demo/
+│       └── main.go  # HTTP/WebSocket-сервер (хаб + маршруты)
+├── gui/
+│   └── index.html   # Единственная HTML-страница клиента
+└── go.mod           # Go-модуль и зависимости
 ```
 
 ## Требования
@@ -43,7 +45,7 @@
 ## Запуск
 
 ```bash
-go run main.go
+go run ./cmd/webrtc-demo/
 ```
 
 Затем откройте **http://localhost:3000** в двух вкладках или на двух устройствах в одной сети.

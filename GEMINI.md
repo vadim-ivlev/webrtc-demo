@@ -14,10 +14,12 @@
 ## Структура репозитория
 ```
 webrtc-demo/
-├── main.go              # Сервер: Hub, WebSocket-хендлер, маршруты
-├── go.mod               # Go-модуль и зависимости
-├── public/
+├── cmd/
+│   └── webrtc-demo/
+│       └── main.go      # Сервер: Hub, WebSocket-хендлер, маршруты
+├── gui/
 │   └── index.html       # Клиент: UI + весь JS-код
+├── go.mod               # Go-модуль и зависимости
 ├── README.md            # Документация на русском
 ├── .github/
 │   └── copilot-instructions.md
@@ -55,7 +57,7 @@ webrtc-demo/
 ## Команды разработки
 ```bash
 # Запуск
-go run main.go
+go run ./cmd/webrtc-demo/
 
 # Проверка сборки
 go build ./...
